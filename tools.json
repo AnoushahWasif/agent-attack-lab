@@ -1,0 +1,14 @@
+{
+  "agent-firewall": {
+    "repo": "https://github.com/AnoushahWasif/agent-firewall",
+    "commit": "00cbfa788b63aa185e47d57cd70675e28cfcf8b7"
+  },
+  "mcp-security-scanner": {
+    "repo": "https://github.com/AnoushahWasif/mcp-security-scanner",
+    "commit": "5578244e00ae97169fc4c0e035cc3c0a4bdd6ee6"
+  },
+  "guard-model": {
+    "release": "https://github.com/AnoushahWasif/prompt-injection-guard/releases/download/model-tfidf-v1",
+    "manifest_sha256": "0e4be548e1a126594dee3eb33e459413d983956e9fe83cde066c0daf2bcfbeea"
+  }
+}
