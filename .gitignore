@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.cache/
+playwright-report/
+test-results/
+*.tsbuildinfo
+__pycache__/
+.ruff_cache/
+
+# Built by scripts/bundle.py
+public/runtime/
+
+.env
+.vscode/
+.idea/
+.DS_Store
