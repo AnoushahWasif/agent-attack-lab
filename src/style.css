@@ -1,0 +1,48 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+main {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+section {
+  margin-top: 1.5rem;
+}
+label {
+  display: block;
+}
+button,
+select {
+  font: inherit;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0 0.75rem;
+}
+.problem,
+.result {
+  border-left: 4px solid;
+  padding-left: 0.75rem;
+}
+dt {
+  font-weight: 600;
+}
+dd {
+  margin: 0 0 0.5rem;
+  overflow-wrap: anywhere;
+}
+.scroll {
+  overflow-x: auto;
+}
+table {
+  border-collapse: collapse;
+}
+th,
+td {
+  border-bottom: 1px solid;
+  padding: 0.25rem 0.75rem 0.25rem 0;
+  text-align: left;
+  vertical-align: top;
+}
