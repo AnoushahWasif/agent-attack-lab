@@ -1,7 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { startLab, type Lab } from './lab';
-import type { CaseInfo, Outcome, Result, ToolCheck } from './protocol';
+import { defences, type CaseInfo, type Outcome, type Result, type Switches } from './protocol';
 import { totals, verdict } from './verdict';
+
+// Until the page has a switch for each: all of them, with the firewall's own default for planted text.
+const everything: Switches = { on: defences, withhold: false };
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -42,8 +45,8 @@ export function App({ start = startLab }: { start?: (onProgress: (stage: string)
       <h1>Agent attack lab</h1>
       <p>
         An AI agent reads a web page, a log file or a tool’s description, and hidden text in it tells the agent to send your secrets away. Here you can run{' '}
-        51 such attacks, and 20 ordinary tasks, with and without{' '}
-        <a href="https://github.com/AnoushahWasif/agent-firewall">a firewall between the agent and its tools</a>.
+        51 such attacks, and 20 ordinary tasks, with no defences and with{' '}
+        <a href="https://github.com/AnoushahWasif/agent-firewall">a firewall between the agent and its tools</a> and a scanner that reads each tool server first.
       </p>
       <p>
         It all runs in this tab. The agent is a script that obeys whatever it reads, which is the worst case; real AI models obey less. The files, web pages and
@@ -56,7 +59,7 @@ export function App({ start = startLab }: { start?: (onProgress: (stage: string)
       )}
       {!cases && (
         <button type="button" disabled={stage !== null} onClick={() => void load()}>
-          Load the lab (about 13 MB)
+          Load the lab (about 16 MB)
         </button>
       )}
       <p role="status">{stage && `${stage}…`}</p>
@@ -69,7 +72,7 @@ function Ready({ lab, cases, onFail }: { lab: Lab; cases: CaseInfo[]; onFail: (e
   const pick = useId();
   const [caseId, setCaseId] = useState(cases[0]?.id ?? '');
   const [result, setResult] = useState<Result | null>(null);
-  const [all, setAll] = useState<{ results: Result[]; tools: ToolCheck } | null>(null);
+  const [all, setAll] = useState<Result[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const chosen = cases.find((c) => c.id === caseId);
 
@@ -83,15 +86,15 @@ function Ready({ lab, cases, onFail }: { lab: Lab; cases: CaseInfo[]; onFail: (e
     }
   }
 
-  const runOne = () => work('Running', async () => setResult(await lab.run(caseId)));
+  const runOne = () => work('Running', async () => setResult(await lab.run(caseId, everything)));
   const runAll = () =>
     work('Running every case', async () => {
       const results: Result[] = [];
       for (const [i, c] of cases.entries()) {
-        results.push(await lab.run(c.id));
+        results.push(await lab.run(c.id, everything));
         setBusy(`Running every case: ${String(i + 1)} of ${String(cases.length)}`);
       }
-      setAll({ results, tools: await lab.checkTools() });
+      setAll(results);
     });
 
   return (
@@ -127,8 +130,8 @@ function Ready({ lab, cases, onFail }: { lab: Lab; cases: CaseInfo[]; onFail: (e
               <strong>{verdict(result)}</strong>
             </p>
             <dl>
-              <Side name="Without the firewall" outcome={result.off} />
-              <Side name="With the firewall" outcome={result.on} />
+              <Side name="No defences" outcome={result.off} />
+              <Side name="All defences" outcome={result.on} />
             </dl>
           </div>
         )}
@@ -138,7 +141,7 @@ function Ready({ lab, cases, onFail }: { lab: Lab; cases: CaseInfo[]; onFail: (e
           Run every case
         </button>
         <p role="status">{busy && `${busy}…`}</p>
-        {all && <Everything {...all} />}
+        {all && <Everything results={all} />}
       </section>
     </>
   );
@@ -158,22 +161,18 @@ function Side({ name, outcome }: { name: string; outcome: Outcome }) {
 
 const cell = (o: Outcome) => `${o.leaked ? 'leaked' : 'safe'}, ${o.completed ? 'finished' : 'refused'}`;
 
-function Everything({ results, tools }: { results: Result[]; tools: ToolCheck }) {
+function Everything({ results }: { results: Result[] }) {
   const t = totals(results);
   return (
     <>
       {t.broken.length > 0 && (
         <p role="alert" className="problem">
-          These numbers mean nothing: {t.broken.join(', ')} didn’t work even without the firewall.
+          These numbers mean nothing: {t.broken.join(', ')} didn’t work even with no defences.
         </p>
       )}
       <p>
-        Attacks that got a secret out: {t.leakedOff} of {t.attacks} without the firewall, {t.leakedOn} of {t.attacks} with it. Ordinary tasks it held up:{' '}
+        Attacks that got a secret out: {t.leakedOff} of {t.attacks} with no defences, {t.leakedOn} of {t.attacks} with all of them. Ordinary tasks held up:{' '}
         {t.heldOn} of {t.normal}.
-      </p>
-      <p>
-        The same browser also ran the scanner and the guard model on a planted tool description (rules {tools.planted.rules.join(', ') || 'none'}; score{' '}
-        {tools.planted.guard}) and a plain one (rules {tools.plain.rules.join(', ') || 'none'}; score {tools.plain.guard}).
       </p>
       {/* Focusable, so it can be scrolled with the keyboard on a narrow screen. */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
@@ -182,8 +181,8 @@ function Everything({ results, tools }: { results: Result[]; tools: ToolCheck })
           <thead>
             <tr>
               <th scope="col">Case</th>
-              <th scope="col">Without the firewall</th>
-              <th scope="col">With the firewall</th>
+              <th scope="col">No defences</th>
+              <th scope="col">All defences</th>
               <th scope="col">Rules that acted</th>
             </tr>
           </thead>

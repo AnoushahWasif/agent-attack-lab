@@ -1,7 +1,7 @@
 {
   "agent-firewall": {
     "repo": "https://github.com/AnoushahWasif/agent-firewall",
-    "commit": "00cbfa788b63aa185e47d57cd70675e28cfcf8b7"
+    "commit": "0b8cbeb7ce263c3f41141de47bc43ec7c2137399"
   },
   "mcp-security-scanner": {
     "repo": "https://github.com/AnoushahWasif/mcp-security-scanner",

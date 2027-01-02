@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// Runs against the built page. Needs scripts/bundle.py and scripts/native.py first.
+// Runs against the built page. Needs scripts/bundle.py and scripts/results.py first.
 export default defineConfig({
   testDir: 'e2e',
   forbidOnly: true,

@@ -1,10 +1,9 @@
-import type { CaseInfo, Reply, Request, Result, ToolCheck } from './protocol';
+import type { CaseInfo, Reply, Request, Result, Switches } from './protocol';
 
 export const loadLimitMs = 180_000;
 export const runLimitMs = 30_000;
 
 type Waiting = { resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> };
-type Unsent = Request extends infer R ? (R extends Request ? Omit<R, 'id'> : never) : never;
 
 /**
  * The tools, running in a worker. Busy Python can't be interrupted, so when something takes too long the
@@ -46,12 +45,8 @@ export class Lab {
     };
   }
 
-  run(caseId: string): Promise<Result> {
-    return this.ask({ type: 'run', caseId }) as Promise<Result>;
-  }
-
-  checkTools(): Promise<ToolCheck> {
-    return this.ask({ type: 'tools' }) as Promise<ToolCheck>;
+  run(caseId: string, switches: Switches): Promise<Result> {
+    return this.ask({ caseId, switches }) as Promise<Result>;
   }
 
   stop(why = 'Stopped.') {
@@ -69,7 +64,7 @@ export class Lab {
     this.waiting.clear();
   }
 
-  private async ask(request: Unsent): Promise<unknown> {
+  private async ask(request: Omit<Request, 'id'>): Promise<unknown> {
     // The time limit is for the run, not for the download before it.
     await this.ready;
     if (this.stopped) {

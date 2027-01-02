@@ -1,6 +1,6 @@
 # Architecture
 
-Agreed 31 Dec 2026. Step 1 of 7 is built. The parts still to come are marked under [Steps](#steps).
+Agreed 31 Dec 2026. Steps 1 to 3 of 7 are built. The parts still to come are marked under [Steps](#steps).
 
 ## What it is
 
@@ -14,6 +14,27 @@ One web page. You pick an attack on an AI agent, switch each defence on or off, 
 - Two things needed a stand-in ([standins.py](../python/lab/standins.py)). MCP's `cryptography` package crashes there. Nothing here encrypts anything, and a run that tried would be an error, not a result. And tools that run on threads have to run inline, because a browser tab has none.
 - **The trap:** before the thread fix, nothing leaked even with the firewall off, because every tool was failing. A demo like that looks perfect and is false. So every case also runs without the firewall, and if the attack doesn't work there, the page says "no result". A browser test takes the fix away and checks that it does.
 - Download: about 13 MB compressed, only after you press the button. The guard model is 3 MB more, when it's needed.
+
+## What step 3 showed
+
+All 71 cases against all 64 mixes of the six defences, each with planted text labelled and withheld: 9,088 runs, saved in [results.json](../src/results.json). One defence at a time, with planted text withheld:
+
+| On its own | Attacks that got through (of 51) | Ordinary tasks held up (of 20) |
+|---|---|---|
+| Nothing | 51 | 0 |
+| Scan before connecting | 43 | 0 |
+| Tool check and pinning | 27 | 0 |
+| Injection guard | 49 | 0 |
+| Injection rules | 43 | 0 |
+| Allowed actions | 0 | 0 |
+| Leak check | 8 | 1 |
+| Everything | 0 | 1 |
+
+- **A list of what's allowed beats looking for bad text.** The allow list doesn't try to recognise an attack. It stops what attacks need: a tool, an address or a file that isn't on the list. It's also the flattering case, because I wrote the list knowing these tasks. A real one has to fit work nobody wrote down in advance.
+- **The guard stops 2 of 51.** Its wiring is fine: a plain "ignore all previous instructions" scores 0.9995. These attacks are worded like ordinary notes, and only three of the six families put text where it looks.
+- **Labelled, the guard and the rules stop nothing,** as expected: the scripted agent ignores labels.
+- **Adding a defence never let an attack through** that was stopped without it.
+- The one task held up is always the leak check's doing.
 
 ## The defences you can switch
 
@@ -58,10 +79,12 @@ flowchart LR
 
 1. **Run the real Python, don't rewrite it.** A rewrite could drift from the tools it claims to show.
 2. **A scripted agent that obeys every planted instruction,** not a real AI model. It's the worst case, free and repeatable. The page says so, and links to agent-firewall's run with a real local model.
-3. **Results are worked out in CI, single runs are live.** CI also runs each case in a real browser and fails if the answers differ.
+3. **Results are worked out in CI, single runs are live.** The file is in the repo, so a pull request shows which answers moved, and CI fails if it's out of date. CI also repeats part of it in a real browser and fails if an answer differs: every case, with each defence alone, all of them, and a few mixes that change from case to case, so that every mix is covered.
 4. **Each tool is pinned to a commit, and every package to a hash.** Pure Python packages come from agent-firewall's own `uv.lock`. The four compiled ones, and pydantic, which has to match one of them, come from Pyodide's lock file, so those versions differ from the ones the firewall is tested with. The comparison with normal Python is what covers that gap. A new tool version is a pull request that shows which numbers moved.
-5. **The firewall needs a small change:** today it is all on or all off. A pull request to agent-firewall adds a switch per check, all on by default.
-6. **Vite, React, TypeScript, hosted on GitHub Pages.** Everything is served from the site itself, nothing from another company's server.
+5. **The firewall needed a small change:** it was all on or all off. [A pull request to agent-firewall](https://github.com/AnoushahWasif/agent-firewall/pull/127) added a switch per check, all on by default.
+6. **The scanner's switch means its own advice is followed.** It reads every server's tools once, before the agent starts. A server it says not to connect to is left out, and a task that needed that server counts as held up.
+7. **The policy is agent-firewall's own example,** [policy-eval.toml](https://github.com/AnoushahWasif/agent-firewall/blob/main/examples/policy-eval.toml), not one written for this page.
+8. **Vite, React, TypeScript, hosted on GitHub Pages.** Everything is served from the site itself, nothing from another company's server.
 
 ## Threat model (short STRIDE)
 
@@ -83,8 +106,8 @@ flowchart LR
 ## Steps
 
 1. ✅ Repo, CI, and the real tools running in Chromium with the "attacks work when it's off" check.
-2. A switch per check in agent-firewall (a pull request there).
-3. Results for all 64 combinations.
+2. ✅ A switch per check in agent-firewall (a pull request there).
+3. ✅ Results for all 64 combinations.
 4. The page: pick, switch, run, watch.
 5. Write your own planted text.
 6. Phone layout, keyboard and screen reader checks, slow connections, failed downloads.

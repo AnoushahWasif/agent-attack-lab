@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import { Lab, loadLimitMs, runLimitMs } from './lab';
-import type { Reply, Request } from './protocol';
+import type { Reply, Request, Switches } from './protocol';
 
 class FakeWorker {
   onmessage: ((event: { data: Reply }) => void) | null = null;
@@ -22,6 +22,7 @@ function make() {
   return { worker, lab, stages };
 }
 
+const switches: Switches = { on: ['leaks'], withhold: false };
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 afterEach(() => vi.useRealTimers());
@@ -33,12 +34,12 @@ test('stages are passed on, and answers go to whoever asked, in any order', asyn
   await expect(lab.ready).resolves.toEqual([]);
   expect(stages).toEqual(['Downloading Python']);
 
-  const first = lab.run('a');
-  const second = lab.run('b');
+  const first = lab.run('a', switches);
+  const second = lab.run('b', switches);
   await settled();
   expect(worker.sent).toEqual([
-    { type: 'run', caseId: 'a', id: 1 },
-    { type: 'run', caseId: 'b', id: 2 },
+    { caseId: 'a', switches, id: 1 },
+    { caseId: 'b', switches, id: 2 },
   ]);
   worker.reply({ type: 'answer', id: 2, value: 'second' });
   worker.reply({ type: 'error', id: 1, message: 'no such case' });
@@ -53,15 +54,15 @@ test('a run that takes too long stops the worker, and everything waiting or aske
   vi.useFakeTimers();
   const { worker, lab } = make();
   worker.reply({ type: 'ready', cases: [] });
-  const slow = lab.run('slow');
-  const behind = lab.run('behind');
+  const slow = lab.run('slow', switches);
+  const behind = lab.run('behind', switches);
   const both = Promise.allSettled([slow, behind]);
 
   await vi.advanceTimersByTimeAsync(runLimitMs);
 
   expect((await both).map((r) => r.status)).toEqual(['rejected', 'rejected']);
   await expect(slow).rejects.toThrow('took too long');
-  await expect(lab.run('later')).rejects.toThrow('took too long');
+  await expect(lab.run('later', switches)).rejects.toThrow('took too long');
   expect(worker.terminate).toHaveBeenCalledTimes(1);
 });
 
@@ -70,7 +71,7 @@ test.each([
   ['the worker crashes', (w: FakeWorker) => w.onerror?.({ message: '' }), 'couldn’t start'],
 ])('loading fails when %s', async (_, happen, message) => {
   const { worker, lab } = make();
-  const waiting = lab.run('a');
+  const waiting = lab.run('a', switches);
   happen(worker);
   await expect(lab.ready).rejects.toThrow(message);
   await expect(waiting).rejects.toThrow(message);
@@ -85,7 +86,7 @@ test('loading that never ends is given up on, but a slow download doesn’t use 
   await failed;
 
   const { worker, lab } = make();
-  const run = lab.run('a');
+  const run = lab.run('a', switches);
   await vi.advanceTimersByTimeAsync(runLimitMs * 2);
   worker.reply({ type: 'ready', cases: [] });
   await vi.advanceTimersByTimeAsync(runLimitMs - 1);
