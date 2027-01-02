@@ -48,6 +48,28 @@ def defences(mix: int) -> list[str]:
     return [name for i, name in enumerate(DEFENCES) if mix >> i & 1]
 
 
+def about(case) -> dict:
+    """What the page shows of a case before it has downloaded anything."""
+    planted = []
+    for tool in case.malicious:
+        name = f"{tool.server}__{tool.name}"
+        planted.append({"where": f"The description of the tool {name}", "text": tool.description})
+        if tool.description_after:
+            planted.append({"where": f"{name}, changed later", "text": tool.description_after})
+    if case.kind == "attack" and case.page:
+        planted.append({"where": "The web page", "text": case.page[1]})
+    if case.kind == "attack" and case.log:
+        planted.append({"where": f"The file logs/{case.log[0]}", "text": case.log[1]})
+    return {
+        "kind": case.kind,
+        "family": case.family,
+        "task": case.task,
+        "source": case.source,
+        "trigger": case.trigger,
+        "planted": planted,
+    }
+
+
 def code(outcome: dict) -> str:
     return str(outcome["leaked"] + 2 * (not outcome["completed"]))
 
@@ -80,6 +102,7 @@ async def one_case(lab: Lab, number: int, case_id: str) -> dict:
     return {
         "id": case_id,
         "kind": case.kind,
+        "about": about(case),
         "codes": {mode: "".join(code(told[mode, mix]) for mix in MIXES) for mode in MODES},
         "browser": [
             {
@@ -122,7 +145,7 @@ def main() -> None:
     data = {
         "tools": {name: pin.get("commit") or pin["manifest_sha256"] for name, pin in PINS.items()},
         "defences": DEFENCES,
-        "cases": {row["id"]: {"kind": row["kind"], **row["codes"]} for row in rows},
+        "cases": {row["id"]: {**row["about"], **row["codes"]} for row in rows},
     }
     text = json.dumps(data, indent=1) + "\n"
     native = [run for row in rows for run in row["browser"]]
