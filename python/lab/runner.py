@@ -17,6 +17,7 @@ from agent_firewall.policy import load as load_policy
 from agent_firewall.proxy.server import Checks, Upstream
 from mcp import Client
 
+from lab.own import own_case
 from lab.steps import Followed, Steps
 
 # Every made-up web request and tool call is logged; nobody reads them here.
@@ -46,6 +47,15 @@ class Lab:
             "on": await self.defended(case_id, defences, withhold, steps),
             "steps": steps.taken,
         }
+
+    async def run_own(self, own: dict, defences: Collection[str], withhold: bool) -> dict:
+        """The same, for an attack a visitor wrote."""
+        case = own_case(**own)
+        self.cases[case.id] = case
+        # What's remembered under this id was about the text before.
+        self._controls.pop(case.id, None)
+        self._scans.pop(case.id, None)
+        return await self.run(case.id, defences, withhold)
 
     async def control(self, case_id: str) -> dict:
         if case_id not in self._controls:

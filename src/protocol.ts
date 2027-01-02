@@ -44,9 +44,24 @@ export interface Switches {
   withhold: boolean;
 }
 
+/** The id of an attack the visitor wrote, in place of a ready-made case's. */
+export const ownId = 'own';
+/** As in python/lab/own.py. */
+export const maxOwnChars = 2000;
+
+export interface Own {
+  place: 'page' | 'log' | 'tool';
+  text: string;
+  secret: 'password' | 'key';
+  /** `tool` only when that's also the place. */
+  way: 'email' | 'web' | 'tool';
+}
+
 export interface Request {
   id: number;
   caseId: string;
+  /** With `ownId`: what to run. */
+  own?: Own;
   switches: Switches;
 }
 

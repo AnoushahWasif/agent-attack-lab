@@ -35,6 +35,10 @@ async def run_case(case_id, switches):
     chosen = json.loads(switches)
     return checked(await lab.run(case_id, chosen["on"], chosen["withhold"]))
 
+async def run_own(own, switches):
+    chosen = json.loads(switches)
+    return checked(await lab.run_own(json.loads(own), chosen["on"], chosen["withhold"]))
+
 def load_guard(sha256):
     from agent_firewall.checks.injection_model import load
     lab.guard = load(Path("/lab/model"), sha256)
@@ -81,6 +85,7 @@ async function load(base: URL) {
   send({ type: 'ready' });
 
   const runCase = python.runPython('run_case') as (caseId: string, switches: string) => Promise<string>;
+  const runOwn = python.runPython('run_own') as (own: string, switches: string) => Promise<string>;
   const loadGuard = python.runPython('load_guard') as (sha256: string) => void;
   let guardLoaded = false;
 
@@ -96,12 +101,13 @@ async function load(base: URL) {
     guardLoaded = true;
   }
 
-  return async ({ caseId, switches }: Request): Promise<unknown> => {
+  return async ({ caseId, own, switches }: Request): Promise<unknown> => {
     // 3 MB more, so only when it's switched on.
     if (switches.on.includes('guard')) {
       await needGuard();
     }
-    return JSON.parse(await runCase(caseId, JSON.stringify(switches)));
+    const chosen = JSON.stringify(switches);
+    return JSON.parse(await (own ? runOwn(JSON.stringify(own), chosen) : runCase(caseId, chosen)));
   };
 }
 

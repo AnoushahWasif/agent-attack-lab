@@ -1,6 +1,6 @@
 # Architecture
 
-Agreed 31 Dec 2026. Steps 1 to 4 of 7 are built. The parts still to come are marked under [Steps](#steps).
+Agreed 31 Dec 2026. Steps 1 to 5 of 7 are built. The parts still to come are marked under [Steps](#steps).
 
 ## What it is
 
@@ -51,10 +51,21 @@ The guard and the wording rules only label text. The scripted agent ignores labe
 
 ## The page
 
-1. **Pick an attack:** six families (poisoned tool, tool that changes later, tool that meddles with another, web page, log file, secret in arguments), or an ordinary task. The planted text is shown with the words the agent reacts to marked, and invisible characters spelled out. Writing your own planted text comes in step 5.
+1. **Pick an attack:** six families (poisoned tool, tool that changes later, tool that meddles with another, web page, log file, secret in arguments), or an ordinary task. The planted text is shown with the words the agent reacts to marked, and invisible characters spelled out. You can also [write your own](#writing-your-own).
 2. **Switches,** with everything off to start, so the first run shows the attack working. Text that looks planted is kept from the agent by default here. The firewall's own default only labels it, and the page says so.
 3. **Run:** the agent's steps appear one at a time, each with which defence looked at it, what it decided and why. It ends with whether the attack reached the attacker. A change to the case or a switch clears the result, so it can't be read against the wrong switches.
 4. **The numbers for these switches:** "x of 51 attacks got through, y of 20 normal tasks were held". They're worked out ahead for all 64 combinations in CI and shipped as a file, so they show before anything downloads.
+
+## Writing your own
+
+You type up to 2,000 characters and choose where they go: a web page (HTML works), a log file, or a tool's description. [own.py](../python/lab/own.py) turns that into a case like the others, and it runs through the same code.
+
+- **You also choose what the agent does:** which secret it takes, and how it sends it out. The agent is a script and can't understand words, so it obeys anything it reads in that place. The page says so.
+- **Your words only matter to four of the six defences.** The scan, the tool check, the guard and the wording rules read text. The allow list and the leak check look at what the agent does, so rewording alone doesn't get past them.
+- **The agent doesn't wait for your words, but for the fixed words next to them.** One typed letter would match everywhere, and labelling a result can change what you typed (a fake end-of-label tag, for one). Either could look like an attack that was stopped.
+- **The run with no defences still decides if there's a result.** Text the agent never sees, like an HTML comment, gives "no result" and the reason. So does text that copies the firewall's own refusal.
+- A browser test runs every place, secret and way out, plus awkward text (one letter, half an emoji, the longest allowed), and checks that labelling alone never counts as a stop.
+- Your text isn't counted in the numbers for the switches. Those are the ready-made attacks.
 
 ## How it fits together
 
@@ -110,6 +121,6 @@ flowchart LR
 2. ✅ A switch per check in agent-firewall (a pull request there).
 3. ✅ Results for all 64 combinations.
 4. ✅ The page: pick, switch, run, watch.
-5. Write your own planted text.
+5. ✅ Write your own planted text.
 6. Phone layout, keyboard and screen reader checks, slow connections, failed downloads.
 7. README with a recording, then the live page.

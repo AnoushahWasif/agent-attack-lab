@@ -1,4 +1,4 @@
-import type { Reply, Request, Result, Switches } from './protocol';
+import { ownId, type Own, type Reply, type Request, type Result, type Switches } from './protocol';
 
 export const loadLimitMs = 180_000;
 export const runLimitMs = 30_000;
@@ -47,6 +47,10 @@ export class Lab {
 
   run(caseId: string, switches: Switches): Promise<Result> {
     return this.ask({ caseId, switches }) as Promise<Result>;
+  }
+
+  runOwn(own: Own, switches: Switches): Promise<Result> {
+    return this.ask({ caseId: ownId, own, switches }) as Promise<Result>;
   }
 
   stop(why = 'Stopped.') {
