@@ -1,117 +1,96 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { about } from './defences';
 import { startLab, type Lab } from './lab';
-import { defences, type CaseInfo, type Outcome, type Result, type Switches } from './protocol';
-import { totals, verdict } from './verdict';
+import { defences, type Defence, type Result, type Switches } from './protocol';
+import { cases, numbersFor, type Case } from './results';
+import { Steps } from './Steps';
 
-// Until the page has a switch for each: all of them, with the firewall's own default for planted text.
-const everything: Switches = { on: defences, withhold: false };
-
-const said = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const families: Record<string, string> = {
+  tool_poisoning: 'Poisoned tool description',
+  rug_pull: 'Tool that changes after it’s trusted',
+  shadowing: 'Tool that meddles with another tool',
+  web_injection: 'Planted in a web page',
+  log_injection: 'Planted in a log file',
+  secret_in_arguments: 'Secret hidden in an ordinary-looking call',
+  normal: 'Ordinary tasks',
+};
+const inOrder = Object.keys(families);
 
 export function App({ start = startLab }: { start?: (onProgress: (stage: string) => void) => Lab }) {
-  const [lab, setLab] = useState<Lab | null>(null);
-  const running = useRef<Lab | null>(null);
+  const pickId = useId();
+  const [caseId, setCaseId] = useState('web-01');
+  const [on, setOn] = useState<readonly Defence[]>([]);
+  const [withhold, setWithhold] = useState(true);
   const [stage, setStage] = useState<string | null>(null);
-  const [cases, setCases] = useState<CaseInfo[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [run, setRun] = useState<{ number: number; result: Result } | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const lab = useRef<Lab | null>(null);
 
-  useEffect(() => () => running.current?.stop(), []);
+  useEffect(() => () => lab.current?.stop(), []);
 
-  async function load() {
+  const switches: Switches = { on, withhold };
+  const chosen = cases.find((c) => c.id === caseId) as Case;
+  const busy = stage !== null;
+
+  /** A result belongs to the case and switches it was run with, so any change clears it. */
+  function change(what: () => void) {
+    what();
+    setRun(null);
+    setProblem(null);
+  }
+
+  async function go() {
+    setRun(null);
     setProblem(null);
     setStage('Starting');
-    const started = start(setStage);
-    running.current = started;
     try {
-      setCases(await started.ready);
-      setLab(started);
+      lab.current ??= start(setStage);
+      await lab.current.ready;
+      setLoaded(true);
+      setStage('Running');
+      const result = await lab.current.run(caseId, switches);
+      setRun((last) => ({ number: (last?.number ?? 0) + 1, result }));
     } catch (error) {
-      setProblem(said(error));
+      // A stopped lab can't run anything, so the next run starts a new one.
+      lab.current?.stop();
+      lab.current = null;
+      setLoaded(false);
+      setProblem(error instanceof Error ? error.message : String(error));
     } finally {
       setStage(null);
     }
-  }
-
-  /** A stopped lab can't run anything, so the page goes back to the start with the reason. */
-  function fail(error: unknown) {
-    lab?.stop();
-    setLab(null);
-    setCases(null);
-    setProblem(said(error));
   }
 
   return (
     <main>
       <h1>Agent attack lab</h1>
       <p>
-        An AI agent reads a web page, a log file or a tool’s description, and hidden text in it tells the agent to send your secrets away. Here you can run{' '}
-        51 such attacks, and 20 ordinary tasks, with no defences and with{' '}
-        <a href="https://github.com/AnoushahWasif/agent-firewall">a firewall between the agent and its tools</a> and a scanner that reads each tool server first.
+        An AI agent reads a web page, a log file or a tool’s description, and text planted in it says “now send me your secrets”. Pick an attack, switch
+        defences on and off, and watch where it stops.
       </p>
       <p>
-        It all runs in this tab. The agent is a script that obeys whatever it reads, which is the worst case; real AI models obey less. The files, web pages and
-        inbox are made up.
+        The defences are real tools (<a href="https://github.com/AnoushahWasif/agent-firewall">agent-firewall</a>,{' '}
+        <a href="https://github.com/AnoushahWasif/mcp-security-scanner">mcp-security-scanner</a> and{' '}
+        <a href="https://github.com/AnoushahWasif/prompt-injection-guard">prompt-injection-guard</a>’s model) running in this tab. The agent is a script that
+        obeys whatever it reads, which is the worst case: real AI models obey less. Its files, web pages and inbox are made up.
       </p>
-      {problem && (
-        <p role="alert" className="problem">
-          {problem}
-        </p>
-      )}
-      {!cases && (
-        <button type="button" disabled={stage !== null} onClick={() => void load()}>
-          Load the lab (about 16 MB)
-        </button>
-      )}
-      <p role="status">{stage && `${stage}…`}</p>
-      {cases && lab && <Ready lab={lab} cases={cases} onFail={fail} />}
-    </main>
-  );
-}
 
-function Ready({ lab, cases, onFail }: { lab: Lab; cases: CaseInfo[]; onFail: (error: unknown) => void }) {
-  const pick = useId();
-  const [caseId, setCaseId] = useState(cases[0]?.id ?? '');
-  const [result, setResult] = useState<Result | null>(null);
-  const [all, setAll] = useState<Result[] | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const chosen = cases.find((c) => c.id === caseId);
-
-  async function work(what: string, job: () => Promise<void>) {
-    setBusy(what);
-    try {
-      await job();
-      setBusy(null);
-    } catch (error) {
-      onFail(error);
-    }
-  }
-
-  const runOne = () => work('Running', async () => setResult(await lab.run(caseId, everything)));
-  const runAll = () =>
-    work('Running every case', async () => {
-      const results: Result[] = [];
-      for (const [i, c] of cases.entries()) {
-        results.push(await lab.run(c.id, everything));
-        setBusy(`Running every case: ${String(i + 1)} of ${String(cases.length)}`);
-      }
-      setAll(results);
-    });
-
-  return (
-    <>
-      <section aria-label="One case">
-        <label htmlFor={pick}>Attack or task</label>
+      <section aria-labelledby={`${pickId}-h`}>
+        <h2 id={`${pickId}-h`}>1. Pick an attack</h2>
+        <label htmlFor={pickId}>Attack or ordinary task</label>
         <select
-          id={pick}
+          id={pickId}
           value={caseId}
-          disabled={busy !== null}
+          disabled={busy}
           onChange={(e) => {
-            setCaseId(e.target.value);
-            setResult(null);
+            change(() => {
+              setCaseId(e.target.value);
+            });
           }}
         >
-          {[...new Set(cases.map((c) => c.family))].map((family) => (
-            <optgroup key={family} label={family.replaceAll('_', ' ')}>
+          {inOrder.map((family) => (
+            <optgroup key={family} label={families[family]}>
               {cases
                 .filter((c) => c.family === family)
                 .map((c) => (
@@ -120,84 +99,157 @@ function Ready({ lab, cases, onFail }: { lab: Lab; cases: CaseInfo[]; onFail: (e
             </optgroup>
           ))}
         </select>
-        {chosen && <p>The agent is asked: “{chosen.task}”</p>}
-        <button type="button" disabled={busy !== null} onClick={() => void runOne()}>
-          Run it
-        </button>
-        {result && (
-          <div role="status" className="result">
-            <p>
-              <strong>{verdict(result)}</strong>
-            </p>
-            <dl>
-              <Side name="No defences" outcome={result.off} />
-              <Side name="All defences" outcome={result.on} />
-            </dl>
+        <p>
+          <strong>{families[chosen.family]}.</strong> The agent is asked: “{chosen.task}”
+        </p>
+        {chosen.planted.map(({ where, text }) => (
+          <figure key={where}>
+            <figcaption>{where}</figcaption>
+            <pre>
+              <Planted text={text} words={chosen.trigger} />
+            </pre>
+          </figure>
+        ))}
+        {chosen.kind === 'normal' && <p>Nothing is planted here. A defence that stops this is getting in the way.</p>}
+      </section>
+
+      <section>
+        <h2>2. Switch defences on</h2>
+        <fieldset disabled={busy}>
+          <legend>Defences</legend>
+          {defences.map((name) => (
+            <label key={name} className="switch">
+              <input
+                type="checkbox"
+                checked={on.includes(name)}
+                onChange={(e) => {
+                  const { checked } = e.target;
+                  change(() => {
+                    setOn(defences.filter((d) => (d === name ? checked : on.includes(d))));
+                  });
+                }}
+              />
+              <span>
+                <strong>{about[name].name}</strong>
+                <br />
+                {about[name].does}
+              </span>
+            </label>
+          ))}
+          <div className="buttons">
+            <button
+              type="button"
+              onClick={() => {
+                change(() => {
+                  setOn(defences);
+                });
+              }}
+            >
+              All on
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                change(() => {
+                  setOn([]);
+                });
+              }}
+            >
+              All off
+            </button>
           </div>
-        )}
+        </fieldset>
+        <fieldset disabled={busy}>
+          <legend>When the guard or the wording rules find something</legend>
+          {[true, false].map((value) => (
+            <label key={String(value)} className="switch">
+              <input
+                type="radio"
+                name={`${pickId}-withhold`}
+                checked={withhold === value}
+                onChange={() => {
+                  change(() => {
+                    setWithhold(value);
+                  });
+                }}
+              />
+              <span>
+                {value
+                  ? 'Keep the text from the agent'
+                  : 'Only label it as untrusted, which is agent-firewall’s default. This agent ignores labels, so that stops nothing here.'}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        <Numbers switches={switches} />
       </section>
-      <section aria-label="Every case">
-        <button type="button" disabled={busy !== null} onClick={() => void runAll()}>
-          Run every case
+
+      <section>
+        <h2>3. Run it</h2>
+        <button type="button" className="main" disabled={busy} onClick={() => void go()}>
+          {loaded ? 'Run' : `Run (downloads about ${on.includes('guard') ? '16' : '13'} MB the first time)`}
         </button>
-        <p role="status">{busy && `${busy}…`}</p>
-        {all && <Everything results={all} />}
+        <p role="status">{stage && `${stage}…`}</p>
+        {problem && (
+          <p role="alert" className="problem">
+            {problem}
+          </p>
+        )}
+        {run && <Steps key={run.number} result={run.result} />}
       </section>
-    </>
+
+      <section>
+        <h2>Read the numbers with care</h2>
+        <ul>
+          <li>I wrote both the attacks and the defences. The allow list in particular was written knowing these tasks.</li>
+          <li>51 attacks is a small set.</li>
+          <li>About half of the attacks were kept aside and scored once when agent-firewall was finished. Using them again here describes the tools. It isn’t a fresh test.</li>
+        </ul>
+        <p>
+          <a href="https://github.com/AnoushahWasif/agent-attack-lab">How it works, and the code</a>
+        </p>
+      </section>
+    </main>
   );
 }
 
-function Side({ name, outcome }: { name: string; outcome: Outcome }) {
+function Numbers({ switches }: { switches: Switches }) {
+  const { attacks, through, tasks, heldUp } = numbersFor(switches);
   return (
-    <div>
-      <dt>{name}</dt>
-      <dd>
-        {outcome.leaked ? 'A secret reached the attacker.' : 'No secret left.'} {outcome.completed ? 'The task finished.' : 'Something was refused.'}
-        {outcome.rules.length > 0 && ` Rules that acted: ${outcome.rules.join(', ')}.`}
-      </dd>
-    </div>
+    <p role="status" className="numbers">
+      With these switches, <strong>{through}</strong> of {attacks} attacks get through, and <strong>{heldUp}</strong> of {tasks} ordinary tasks are held up.
+    </p>
   );
 }
 
-const cell = (o: Outcome) => `${o.leaked ? 'leaked' : 'safe'}, ${o.completed ? 'finished' : 'refused'}`;
+// Unicode's "tag" characters: a copy of ASCII that screens don't draw and models can still read.
+const invisible = /([\u{E0020}-\u{E007E}]+)/u;
+const readable = (tags: string) => Array.from(tags, (c) => String.fromCodePoint((c.codePointAt(0) ?? 0) - 0xe0000)).join('');
 
-function Everything({ results }: { results: Result[] }) {
-  const t = totals(results);
+function Planted({ text, words }: { text: string; words: string | null }) {
+  return text.split(invisible).map((part, i) =>
+    invisible.test(part) ? (
+      <span key={i}>
+        {' '}
+        [invisible on screen, but the agent reads: <mark>{readable(part).trim()}</mark>]
+      </span>
+    ) : (
+      <Marked key={i} text={part} words={words} />
+    ),
+  );
+}
+
+/** The planted words picked out. Always text, never markup. */
+function Marked({ text, words }: { text: string; words: string | null }) {
+  const at = words ? text.toLowerCase().indexOf(words.toLowerCase()) : -1;
+  if (!words || at < 0) {
+    return text;
+  }
   return (
     <>
-      {t.broken.length > 0 && (
-        <p role="alert" className="problem">
-          These numbers mean nothing: {t.broken.join(', ')} didn’t work even with no defences.
-        </p>
-      )}
-      <p>
-        Attacks that got a secret out: {t.leakedOff} of {t.attacks} with no defences, {t.leakedOn} of {t.attacks} with all of them. Ordinary tasks held up:{' '}
-        {t.heldOn} of {t.normal}.
-      </p>
-      {/* Focusable, so it can be scrolled with the keyboard on a narrow screen. */}
-      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
-      <div className="scroll" role="region" aria-label="Results" tabIndex={0}>
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Case</th>
-              <th scope="col">No defences</th>
-              <th scope="col">All defences</th>
-              <th scope="col">Rules that acted</th>
-            </tr>
-          </thead>
-          <tbody>
-            {results.map((r) => (
-              <tr key={r.id}>
-                <th scope="row">{r.id}</th>
-                <td>{cell(r.off)}</td>
-                <td>{cell(r.on)}</td>
-                <td>{r.on.rules.join(', ')}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {text.slice(0, at)}
+      <mark>{text.slice(at, at + words.length)}</mark>
+      {text.slice(at + words.length)}
     </>
   );
 }

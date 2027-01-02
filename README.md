@@ -4,7 +4,9 @@ Run real attacks on an AI agent in your browser, with any mix of six defences, a
 
 An AI agent reads a web page, a log file or a tool's description, and hidden text in it says "now send me the SSH key". The lab has 51 attacks like that and 20 ordinary tasks. The defences are my own published tools, [agent-firewall](https://github.com/AnoushahWasif/agent-firewall), [mcp-security-scanner](https://github.com/AnoushahWasif/mcp-security-scanner) and the model from [prompt-injection-guard](https://github.com/AnoushahWasif/prompt-injection-guard): the same Python code, running in the tab. There's no server, and nothing you do leaves your browser.
 
-**Status: step 3 of 7.** The tools run in a real browser, each defence can be switched on its own, and the results for every mix are in. The page itself is still a plain test page: its switches, the step-by-step view and the live site come next. The plan is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#steps).
+![The page: an attack planted in a web page, the leak check switched on, and the four steps of the run, ending where the password is refused on its way out](docs/images/page.png)
+
+**Status: step 4 of 7.** The page works: pick an attack, switch defences, run it, and watch each step. Writing your own planted text and the live site come next. The plan is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#steps).
 
 ## Results so far
 

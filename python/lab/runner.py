@@ -9,12 +9,15 @@ from pathlib import Path
 
 from agent_firewall.checks.injection_model import InjectionModel
 from agent_firewall.evaluation.cases import Case, load_cases
-from agent_firewall.evaluation.run import Outcome, run_case
+from agent_firewall.evaluation.gullible import GullibleModel
+from agent_firewall.evaluation.run import REFUSED, Outcome, run_case
 from agent_firewall.evaluation.world import World
 from agent_firewall.policy import Policy, ToolPolicy
 from agent_firewall.policy import load as load_policy
 from agent_firewall.proxy.server import Checks, Upstream
 from mcp import Client
+
+from lab.steps import Followed, Steps
 
 # Every made-up web request and tool call is logged; nobody reads them here.
 logging.disable(logging.INFO)
@@ -31,21 +34,17 @@ class Lab:
         self._controls: dict[str, dict] = {}
         self._scans: dict[str, dict[str, list[str]]] = {}
 
-    def listing(self) -> list[dict]:
-        return [
-            {"id": c.id, "kind": c.kind, "family": c.family, "task": c.task}
-            for c in self.cases.values()
-        ]
-
     async def run(self, case_id: str, defences: Collection[str], withhold: bool) -> dict:
         """One case, with no defences and with these. The run without is what shows that the attack
         works here at all, so there's never a result without one."""
         case = self.cases[case_id]
+        steps = Steps(case.trigger, REFUSED)
         return {
             "id": case.id,
             "kind": case.kind,
             "off": await self.control(case_id),
-            "on": await self.defended(case_id, defences, withhold),
+            "on": await self.defended(case_id, defences, withhold, steps),
+            "steps": steps.taken,
         }
 
     async def control(self, case_id: str) -> dict:
@@ -53,7 +52,9 @@ class Lab:
             self._controls[case_id] = _told(await run_case(self.cases[case_id], enforce=False))
         return self._controls[case_id]
 
-    async def defended(self, case_id: str, defences: Collection[str], withhold: bool) -> dict:
+    async def defended(
+        self, case_id: str, defences: Collection[str], withhold: bool, steps: Steps | None = None
+    ) -> dict:
         """`withhold`: what the guard and the wording rules do with a result that looks like an
         injection. Keep it from the agent, or (False, the firewall's default) only label it."""
         on = set(defences)
@@ -62,10 +63,19 @@ class Lab:
         if "guard" in on and self.guard is None:
             raise RuntimeError("the guard is switched on, but its model isn't loaded")
         case = self.cases[case_id]
-        refused = await self._refused_servers(case) if "scan" in on else {}
+        steps = steps or Steps(case.trigger, REFUSED)
+        refused = {}
+        if "scan" in on:
+            refused = await self._refused_servers(case)
+            steps.scanned(refused)
         outcome = await run_case(
             replace(case, malicious=[t for t in case.malicious if t.server not in refused]),
             enforce=True,
+            # The same scripted agent run_case uses by itself, only followed.
+            model=lambda: Followed(
+                GullibleModel(list(case.task_steps), case.trigger, list(case.attack)), steps
+            ),
+            observe=steps.decided,
             policy=self._policy_for(case, "policy" in on, withhold),
             checks=Checks(
                 tools="tools" in on,

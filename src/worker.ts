@@ -1,4 +1,4 @@
-import type { CaseInfo, Reply, Request } from './protocol';
+import type { Reply, Request } from './protocol';
 
 // Loads Python and the tools once, then runs what the page asks for, one thing at a time.
 // Everything comes from this site: scripts/bundle.py put it there.
@@ -78,8 +78,7 @@ async function load(base: URL) {
 
   send({ type: 'progress', stage: 'Starting the tools' });
   await python.runPythonAsync(START);
-  const cases = JSON.parse(python.runPython('json.dumps(lab.listing())') as string) as CaseInfo[];
-  send({ type: 'ready', cases });
+  send({ type: 'ready' });
 
   const runCase = python.runPython('run_case') as (caseId: string, switches: string) => Promise<string>;
   const loadGuard = python.runPython('load_guard') as (sha256: string) => void;

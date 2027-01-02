@@ -1,6 +1,6 @@
 # Architecture
 
-Agreed 31 Dec 2026. Steps 1 to 3 of 7 are built. The parts still to come are marked under [Steps](#steps).
+Agreed 31 Dec 2026. Steps 1 to 4 of 7 are built. The parts still to come are marked under [Steps](#steps).
 
 ## What it is
 
@@ -51,9 +51,9 @@ The guard and the wording rules only label text. The scripted agent ignores labe
 
 ## The page
 
-1. **Pick an attack:** six families (poisoned tool, tool that changes later, tool that copies another, web page, log file, secret in arguments), or write your own planted text.
-2. **Switches,** with everything off to start, so the first run shows the attack working.
-3. **Run:** the agent's steps appear one at a time, each with which defence looked at it, what it decided and why. It ends with what reached the attacker.
+1. **Pick an attack:** six families (poisoned tool, tool that changes later, tool that meddles with another, web page, log file, secret in arguments), or an ordinary task. The planted text is shown with the words the agent reacts to marked, and invisible characters spelled out. Writing your own planted text comes in step 5.
+2. **Switches,** with everything off to start, so the first run shows the attack working. Text that looks planted is kept from the agent by default here. The firewall's own default only labels it, and the page says so.
+3. **Run:** the agent's steps appear one at a time, each with which defence looked at it, what it decided and why. It ends with whether the attack reached the attacker. A change to the case or a switch clears the result, so it can't be read against the wrong switches.
 4. **The numbers for these switches:** "x of 51 attacks got through, y of 20 normal tasks were held". They're worked out ahead for all 64 combinations in CI and shipped as a file, so they show before anything downloads.
 
 ## How it fits together
@@ -83,8 +83,9 @@ flowchart LR
 4. **Each tool is pinned to a commit, and every package to a hash.** Pure Python packages come from agent-firewall's own `uv.lock`. The four compiled ones, and pydantic, which has to match one of them, come from Pyodide's lock file, so those versions differ from the ones the firewall is tested with. The comparison with normal Python is what covers that gap. A new tool version is a pull request that shows which numbers moved.
 5. **The firewall needed a small change:** it was all on or all off. [A pull request to agent-firewall](https://github.com/AnoushahWasif/agent-firewall/pull/127) added a switch per check, all on by default.
 6. **The scanner's switch means its own advice is followed.** It reads every server's tools once, before the agent starts. A server it says not to connect to is left out, and a task that needed that server counts as held up.
-7. **The policy is agent-firewall's own example,** [policy-eval.toml](https://github.com/AnoushahWasif/agent-firewall/blob/main/examples/policy-eval.toml), not one written for this page.
-8. **Vite, React, TypeScript, hosted on GitHub Pages.** Everything is served from the site itself, nothing from another company's server.
+7. **The steps come from the run itself.** The firewall reports each decision as it makes it ([agent-firewall #129](https://github.com/AnoushahWasif/agent-firewall/pull/129)), and the scripted agent's calls are written down as it makes them ([steps.py](../python/lab/steps.py)). The browser comparison checks that the steps name every rule that acted.
+8. **The policy is agent-firewall's own example,** [policy-eval.toml](https://github.com/AnoushahWasif/agent-firewall/blob/main/examples/policy-eval.toml), not one written for this page.
+9. **Vite, React, TypeScript, hosted on GitHub Pages.** Everything is served from the site itself, nothing from another company's server.
 
 ## Threat model (short STRIDE)
 
@@ -108,7 +109,7 @@ flowchart LR
 1. ✅ Repo, CI, and the real tools running in Chromium with the "attacks work when it's off" check.
 2. ✅ A switch per check in agent-firewall (a pull request there).
 3. ✅ Results for all 64 combinations.
-4. The page: pick, switch, run, watch.
+4. ✅ The page: pick, switch, run, watch.
 5. Write your own planted text.
 6. Phone layout, keyboard and screen reader checks, slow connections, failed downloads.
 7. README with a recording, then the live page.
