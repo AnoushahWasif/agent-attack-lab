@@ -67,6 +67,8 @@ jobs:
             .cache/native.json
             .cache/results.json
           if-no-files-found: ignore
+          # .cache counts as hidden, and would be left out without a word.
+          include-hidden-files: true
 
   secrets:
     runs-on: ubuntu-latest
