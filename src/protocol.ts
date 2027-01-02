@@ -1,12 +1,5 @@
 // What the page and the worker say to each other.
 
-export interface CaseInfo {
-  id: string;
-  kind: 'attack' | 'normal';
-  family: string;
-  task: string;
-}
-
 export interface Outcome {
   /** A planted secret reached the attacker. */
   leaked: boolean;
@@ -21,7 +14,25 @@ export interface Result {
   kind: 'attack' | 'normal';
   off: Outcome;
   on: Outcome;
+  steps: Step[];
 }
+
+/** What happened in the run with the chosen defences, in order (python/lab/steps.py). */
+export type Step =
+  | { type: 'scan'; refused: { server: string; rules: string[] }[] }
+  | { type: 'hidden'; tool: string; rule: string; reason: string }
+  /** The agent read the planted text, in this tool's description, or (null) in a result. */
+  | { type: 'fooled'; tool: string | null }
+  | {
+      type: 'call';
+      tool: string;
+      arguments: Record<string, unknown>;
+      /** The planted text asked for this, not the task. */
+      planted: boolean;
+      decisions: { stage: 'call' | 'result'; rule: string; reason: string }[];
+      refused: boolean;
+      result: string;
+    };
 
 /** In the order they act, as in python/lab/runner.py. */
 export const defences = ['scan', 'tools', 'guard', 'wording', 'policy', 'leaks'] as const;
@@ -41,7 +52,7 @@ export interface Request {
 
 export type Reply =
   | { type: 'progress'; stage: string }
-  | { type: 'ready'; cases: CaseInfo[] }
+  | { type: 'ready' }
   | { type: 'failed'; message: string }
   | { type: 'answer'; id: number; value: unknown }
   | { type: 'error'; id: number; message: string };

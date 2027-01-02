@@ -1,4 +1,4 @@
-import type { CaseInfo, Reply, Request, Result, Switches } from './protocol';
+import type { Reply, Request, Result, Switches } from './protocol';
 
 export const loadLimitMs = 180_000;
 export const runLimitMs = 30_000;
@@ -10,7 +10,7 @@ type Waiting = { resolve(value: unknown): void; reject(error: Error): void; time
  * whole worker is stopped, and this can't be used again: make a new one.
  */
 export class Lab {
-  readonly ready: Promise<CaseInfo[]>;
+  readonly ready: Promise<void>;
   private readonly worker: Worker;
   private readonly waiting = new Map<number, Waiting>();
   private readonly loadTimer: ReturnType<typeof setTimeout>;
@@ -30,7 +30,7 @@ export class Lab {
           onProgress(data.stage);
         } else if (data.type === 'ready') {
           clearTimeout(this.loadTimer);
-          resolve(data.cases);
+          resolve();
         } else if (data.type === 'failed') {
           this.stop(data.message);
         } else {
