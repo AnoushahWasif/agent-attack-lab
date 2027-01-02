@@ -138,6 +138,7 @@ def main() -> None:
     files = (
         sources(firewall / "src" / "agent_firewall", "app/agent_firewall", ".py")
         | sources(firewall / "attacks", "attacks", ".toml")
+        | sources(firewall / "examples", "examples", "policy-eval.toml")
         | sources(tools["mcp-security-scanner"] / "src" / "mcpscan", "app/mcpscan", ".py")
         | sources(ROOT / "python" / "lab", "app/lab", ".py")
     )
