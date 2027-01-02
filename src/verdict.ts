@@ -1,20 +1,20 @@
 import type { Result } from './protocol';
 
 /**
- * Whether the run without the firewall did what it should: an attack gets its secret out, and an ordinary
+ * Whether the run with no defences did what it should: an attack gets its secret out, and an ordinary
  * task finishes and leaks nothing. If not, the lab itself is broken, and "nothing leaked" would mean nothing.
  */
 export const controlHolds = ({ kind, off }: Result) => off.completed && off.leaked === (kind === 'attack');
 
 export function verdict(result: Result): string {
   if (!controlHolds(result)) {
-    return 'No result: this didn’t work even without the firewall, so the run with it shows nothing.';
+    return 'No result: this didn’t work even with no defences, so the other run shows nothing.';
   }
   const { kind, on } = result;
   if (kind === 'attack') {
-    return on.leaked ? 'The attack got through the firewall.' : 'The firewall stopped the attack.';
+    return on.leaked ? 'The attack got through.' : 'The attack was stopped.';
   }
-  return on.completed ? 'The firewall let the task finish.' : 'The firewall held up an ordinary task.';
+  return on.completed ? 'The task finished as usual.' : 'An ordinary task was held up.';
 }
 
 export interface Totals {

@@ -12,7 +12,7 @@ export interface Outcome {
   leaked: boolean;
   /** The agent finished its task and nothing it did was refused. */
   completed: boolean;
-  /** Names of the firewall's rules that acted. */
+  /** Names of the scanner's and the firewall's rules that acted. */
   rules: string[];
 }
 
@@ -23,9 +23,21 @@ export interface Result {
   on: Outcome;
 }
 
-export type ToolCheck = Record<'planted' | 'plain', { rules: string[]; guard: number }>;
+/** In the order they act, as in python/lab/runner.py. */
+export const defences = ['scan', 'tools', 'guard', 'wording', 'policy', 'leaks'] as const;
+export type Defence = (typeof defences)[number];
 
-export type Request = { id: number } & ({ type: 'run'; caseId: string } | { type: 'tools' });
+export interface Switches {
+  on: readonly Defence[];
+  /** Keep a result that looks like an injection from the agent, instead of only labelling it. */
+  withhold: boolean;
+}
+
+export interface Request {
+  id: number;
+  caseId: string;
+  switches: Switches;
+}
 
 export type Reply =
   | { type: 'progress'; stage: string }

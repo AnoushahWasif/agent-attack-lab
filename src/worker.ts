@@ -22,8 +22,8 @@ from pathlib import Path
 sys.path.insert(0, "/lab/app")
 from lab import standins
 standins.install()
-from lab.runner import Lab, other_tools
-lab = Lab(Path("/lab/attacks"))
+from lab.runner import Lab
+lab = Lab(Path("/lab/attacks"), Path("/lab/examples/policy-eval.toml"))
 
 def checked(value):
     # A result that leaned on the empty cryptography package isn't a result.
@@ -31,11 +31,13 @@ def checked(value):
         raise RuntimeError(f"something asked for encryption: {standins.used}")
     return json.dumps(value)
 
-async def run_case(case_id):
-    return checked(await lab.run(case_id))
+async def run_case(case_id, switches):
+    chosen = json.loads(switches)
+    return checked(await lab.run(case_id, chosen["on"], chosen["withhold"]))
 
-def check_tools(sha256):
-    return checked(other_tools(Path("/lab/model"), sha256))
+def load_guard(sha256):
+    from agent_firewall.checks.injection_model import load
+    lab.guard = load(Path("/lab/model"), sha256)
 `;
 
 const send = (reply: Reply) => {
@@ -79,19 +81,28 @@ async function load(base: URL) {
   const cases = JSON.parse(python.runPython('json.dumps(lab.listing())') as string) as CaseInfo[];
   send({ type: 'ready', cases });
 
-  const call = (name: string) => python.runPython(name) as (argument: string) => Promise<string> | string;
-  const runCase = call('run_case');
-  const checkTools = call('check_tools');
-  return async (request: Request): Promise<unknown> => {
-    if (request.type === 'run') {
-      return JSON.parse(await runCase(request.caseId));
+  const runCase = python.runPython('run_case') as (caseId: string, switches: string) => Promise<string>;
+  const loadGuard = python.runPython('load_guard') as (sha256: string) => void;
+  let guardLoaded = false;
+
+  async function needGuard() {
+    if (guardLoaded) {
+      return;
     }
-    // Only this needs the model, and it's a third of the download.
     const files = await Promise.all(manifest.model.map(async (name) => [name, await (await get(`model/${name}`)).arrayBuffer()] as const));
     for (const [name, data] of files) {
       write(`/lab/model/${name}`, new Uint8Array(data));
     }
-    return JSON.parse(await checkTools(manifest.modelManifestSha256));
+    loadGuard(manifest.modelManifestSha256);
+    guardLoaded = true;
+  }
+
+  return async ({ caseId, switches }: Request): Promise<unknown> => {
+    // 3 MB more, so only when it's switched on.
+    if (switches.on.includes('guard')) {
+      await needGuard();
+    }
+    return JSON.parse(await runCase(caseId, JSON.stringify(switches)));
   };
 }
 
