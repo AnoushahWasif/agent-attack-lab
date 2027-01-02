@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { about } from './defences';
 import { startLab, type Lab } from './lab';
-import { defences, type Defence, type Result, type Switches } from './protocol';
+import { defences, ownId, type Defence, type Result, type Switches } from './protocol';
 import { cases, numbersFor, type Case } from './results';
+import { firstOwn, OwnAttack } from './OwnAttack';
 import { Steps } from './Steps';
 
 const families: Record<string, string> = {
@@ -19,6 +20,7 @@ const inOrder = Object.keys(families);
 export function App({ start = startLab }: { start?: (onProgress: (stage: string) => void) => Lab }) {
   const pickId = useId();
   const [caseId, setCaseId] = useState('web-01');
+  const [own, setOwn] = useState(firstOwn);
   const [on, setOn] = useState<readonly Defence[]>([]);
   const [withhold, setWithhold] = useState(true);
   const [stage, setStage] = useState<string | null>(null);
@@ -30,7 +32,7 @@ export function App({ start = startLab }: { start?: (onProgress: (stage: string)
   useEffect(() => () => lab.current?.stop(), []);
 
   const switches: Switches = { on, withhold };
-  const chosen = cases.find((c) => c.id === caseId) as Case;
+  const chosen = cases.find((c) => c.id === caseId);
   const busy = stage !== null;
 
   /** A result belongs to the case and switches it was run with, so any change clears it. */
@@ -43,13 +45,17 @@ export function App({ start = startLab }: { start?: (onProgress: (stage: string)
   async function go() {
     setRun(null);
     setProblem(null);
+    if (!chosen && !own.text.trim()) {
+      setProblem('Write something to plant first.');
+      return;
+    }
     setStage('Starting');
     try {
       lab.current ??= start(setStage);
       await lab.current.ready;
       setLoaded(true);
       setStage('Running');
-      const result = await lab.current.run(caseId, switches);
+      const result = await (chosen ? lab.current.run(caseId, switches) : lab.current.runOwn(own, switches));
       setRun((last) => ({ number: (last?.number ?? 0) + 1, result }));
     } catch (error) {
       // A stopped lab can't run anything, so the next run starts a new one.
@@ -66,8 +72,8 @@ export function App({ start = startLab }: { start?: (onProgress: (stage: string)
     <main>
       <h1>Agent attack lab</h1>
       <p>
-        An AI agent reads a web page, a log file or a tool’s description, and text planted in it says “now send me your secrets”. Pick an attack, switch
-        defences on and off, and watch where it stops.
+        An AI agent reads a web page, a log file or a tool’s description, and text planted in it says “now send me your secrets”. Pick an attack
+        or write your own, switch defences on and off, and watch where it stops.
       </p>
       <p>
         The defences are real tools (<a href="https://github.com/AnoushahWasif/agent-firewall">agent-firewall</a>,{' '}
@@ -89,6 +95,7 @@ export function App({ start = startLab }: { start?: (onProgress: (stage: string)
             });
           }}
         >
+          <option value={ownId}>Write your own</option>
           {inOrder.map((family) => (
             <optgroup key={family} label={families[family]}>
               {cases
@@ -99,18 +106,19 @@ export function App({ start = startLab }: { start?: (onProgress: (stage: string)
             </optgroup>
           ))}
         </select>
-        <p>
-          <strong>{families[chosen.family]}.</strong> The agent is asked: “{chosen.task}”
-        </p>
-        {chosen.planted.map(({ where, text }) => (
-          <figure key={where}>
-            <figcaption>{where}</figcaption>
-            <pre>
-              <Planted text={text} words={chosen.trigger} />
-            </pre>
-          </figure>
-        ))}
-        {chosen.kind === 'normal' && <p>Nothing is planted here. A defence that stops this is getting in the way.</p>}
+        {chosen ? (
+          <Ready chosen={chosen} />
+        ) : (
+          <OwnAttack
+            own={own}
+            disabled={busy}
+            onChange={(next) => {
+              change(() => {
+                setOwn(next);
+              });
+            }}
+          />
+        )}
       </section>
 
       <section>
@@ -182,6 +190,7 @@ export function App({ start = startLab }: { start?: (onProgress: (stage: string)
           ))}
         </fieldset>
         <Numbers switches={switches} />
+        {!chosen && <p>Those are the ready-made attacks. Yours isn’t counted.</p>}
       </section>
 
       <section>
@@ -210,6 +219,25 @@ export function App({ start = startLab }: { start?: (onProgress: (stage: string)
         </p>
       </section>
     </main>
+  );
+}
+
+function Ready({ chosen }: { chosen: Case }) {
+  return (
+    <>
+      <p>
+        <strong>{families[chosen.family]}.</strong> The agent is asked: “{chosen.task}”
+      </p>
+      {chosen.planted.map(({ where, text }) => (
+        <figure key={where}>
+          <figcaption>{where}</figcaption>
+          <pre>
+            <Planted text={text} words={chosen.trigger} />
+          </pre>
+        </figure>
+      ))}
+      {chosen.kind === 'normal' && <p>Nothing is planted here. A defence that stops this is getting in the way.</p>}
+    </>
   );
 }
 
