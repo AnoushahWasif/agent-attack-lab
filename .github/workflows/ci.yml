@@ -41,7 +41,7 @@ jobs:
   # The real tools in a real browser, compared with the same tools in normal Python.
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,8 +53,8 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: npm ci
       - run: uv run --no-project --python 3.12 python scripts/bundle.py
-      - name: The same cases in normal Python
-        run: uv run --frozen --no-dev --project .cache/tools/agent-firewall-* python scripts/native.py
+      - name: Every case against every mix of defences, in normal Python
+        run: uv run --frozen --no-dev --project .cache/tools/agent-firewall-* python scripts/results.py --check
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
@@ -65,6 +65,7 @@ jobs:
           path: |
             playwright-report
             .cache/native.json
+            .cache/results.json
           if-no-files-found: ignore
 
   secrets:

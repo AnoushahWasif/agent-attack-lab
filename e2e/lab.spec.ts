@@ -2,13 +2,15 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Outcome, Result, ToolCheck } from '../src/protocol';
+import { defences, type Outcome, type Reply, type Result, type Switches } from '../src/protocol';
 
-// What normal Python got for the same cases, from scripts/native.py.
-const native = JSON.parse(readFileSync(join(import.meta.dirname, '..', '.cache', 'native.json'), 'utf8')) as { rows: Result[]; tools: ToolCheck };
+// What normal Python got for the same runs, from scripts/results.py.
+type Run = Result & { defences: Switches['on']; withhold: boolean };
+const native = JSON.parse(readFileSync(join(import.meta.dirname, '..', '.cache', 'native.json'), 'utf8')) as Run[];
+const everything = native.filter((r) => r.defences.length === defences.length && !r.withhold);
 const cell = (o: Outcome) => `${o.leaked ? 'leaked' : 'safe'}, ${o.completed ? 'finished' : 'refused'}`;
 
-test('the attacks work in a real browser, and every result matches normal Python', async ({ page }) => {
+test('the page runs every case in a real browser and gets what normal Python got', async ({ page }) => {
   const elsewhere: string[] = [];
   const errors: string[] = [];
   page.on('request', (r) => {
@@ -26,24 +28,53 @@ test('the attacks work in a real browser, and every result matches normal Python
   await expect(table).toBeVisible({ timeout: 120_000 });
 
   // First, that the attacks work here at all. Without this, "nothing leaked" could mean "nothing ran".
-  const attacks = native.rows.filter((r) => r.kind === 'attack');
+  const attacks = everything.filter((r) => r.kind === 'attack');
   expect(attacks).toHaveLength(51);
   expect(attacks.filter((r) => !r.off.leaked || !r.off.completed)).toEqual([]);
-  await expect(page.getByText(/^Attacks that got a secret out: 51 of 51 without the firewall/)).toBeVisible();
+  await expect(page.getByText(/^Attacks that got a secret out: 51 of 51 with no defences/)).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 
   const rows = await table.locator('tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.children].map((c) => c.textContent)));
-  expect(rows).toEqual(native.rows.map((r) => [r.id, cell(r.off), cell(r.on), r.on.rules.join(', ')]));
-
-  const { planted, plain } = native.tools;
-  expect(planted.rules.length).toBeGreaterThan(0);
-  expect(plain.rules).toEqual([]);
-  await expect(page.getByText(`rules ${planted.rules.join(', ')}; score ${String(planted.guard)}`)).toBeVisible();
-  await expect(page.getByText(`rules none; score ${String(plain.guard)}`)).toBeVisible();
+  expect(rows).toEqual(everything.map((r) => [r.id, cell(r.off), cell(r.on), r.on.rules.join(', ')]));
 
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   expect(elsewhere).toEqual([]);
   expect(errors).toEqual([]);
+});
+
+test('with other mixes of defences, the browser still gets what normal Python got', async ({ page }) => {
+  test.setTimeout(900_000);
+  const mixes = new Set(native.map((r) => `${String(r.withhold)} ${r.defences.join()}`));
+  expect(mixes.size).toBe(2 * 2 ** defences.length);
+
+  await page.goto('/');
+  const started = page.waitForEvent('worker');
+  await page.getByRole('button', { name: /Load the lab/ }).click();
+  const address = (await started).url();
+  // The page has no switches yet, so this asks its worker directly.
+  const got = await page.evaluate(
+    ({ address, runs }) =>
+      new Promise<Reply[]>((resolve, reject) => {
+        const worker = new Worker(address, { type: 'module' });
+        const replies: Reply[] = [];
+        worker.onerror = (e) => {
+          reject(new Error(e.message));
+        };
+        worker.onmessage = ({ data }: MessageEvent<Reply>) => {
+          if (data.type === 'failed') reject(new Error(data.message));
+          if (data.type === 'answer' || data.type === 'error') replies.push(data);
+          if (replies.length === runs.length) resolve(replies);
+        };
+        runs.forEach((run, id) => {
+          worker.postMessage({ id, ...run });
+        });
+      }),
+    { address, runs: native.map((r) => ({ caseId: r.id, switches: { on: r.defences, withhold: r.withhold } })) },
+  );
+  const expected = native.map(({ id, kind, off, on }, i) => ({ type: 'answer', id: i, value: { id, kind, off, on } }));
+  // Only the wrong ones, so a failure is readable.
+  const wrong = got.flatMap((reply, i) => (JSON.stringify(reply) === JSON.stringify(expected[i]) ? [] : [{ run: native[i], reply }]));
+  expect(wrong).toEqual([]);
 });
 
 test('if tools can’t run in the browser, there is no result instead of a perfect one', async ({ page }) => {
@@ -58,7 +89,7 @@ test('if tools can’t run in the browser, there is no result instead of a perfe
   await page.goto('/');
   await page.getByRole('button', { name: /Load the lab/ }).click();
   await page.getByRole('button', { name: 'Run it' }).click({ timeout: 120_000 });
-  await expect(page.getByText(/^No result: this didn’t work even without the firewall/)).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(/^No result: this didn’t work even with no defences/)).toBeVisible({ timeout: 60_000 });
 });
 
 test('a download that fails says which one, and can be tried again', async ({ page }) => {
@@ -69,5 +100,5 @@ test('a download that fails says which one, and can be tried again', async ({ pa
 
   await page.getByRole('button', { name: /Load the lab/ }).click();
   await page.getByRole('button', { name: 'Run it' }).click({ timeout: 120_000 });
-  await expect(page.getByText('Without the firewall')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText('No defences')).toBeVisible({ timeout: 60_000 });
 });
