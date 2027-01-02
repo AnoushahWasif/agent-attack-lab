@@ -6,7 +6,7 @@ An AI agent reads a web page, a log file or a tool's description, and hidden tex
 
 ![The page: an attack planted in a web page, the leak check switched on, and the four steps of the run, ending where the password is refused on its way out](docs/images/page.png)
 
-**Status: step 4 of 7.** The page works: pick an attack, switch defences, run it, and watch each step. Writing your own planted text and the live site come next. The plan is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#steps).
+**Status: step 5 of 7.** The page works: pick an attack or write your own, switch defences, run it, and watch each step. Phone and screen reader checks come next, then the live site. The plan is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#steps).
 
 ## Results so far
 
@@ -63,6 +63,7 @@ Built with TypeScript, React, Vite, Pyodide and Playwright. The design and a sho
 ## Limitations
 
 - **The agent is a script, not an AI model.** It obeys every instruction it reads, which is the worst case. Real models obey less. agent-firewall's README has a run with a real local model.
+- **With your own text, you choose what the agent does.** A script can't understand what you wrote, so getting past a defence here doesn't mean a real model would have obeyed.
 - **The attacks and the defences have the same author.** agent-firewall's README also has a set built from [other people's attacks](https://github.com/AnoushahWasif/agent-firewall#attacks-written-by-someone-else); the lab doesn't include it.
 - **51 attacks is a small set.**
 - **Some package versions differ from agent-firewall's own,** because Pyodide has its own builds of the compiled ones. The comparison with normal Python is there to catch any difference that matters.
